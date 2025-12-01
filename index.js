@@ -43,33 +43,37 @@ async function writeStore(obj) {
 }
 
 async function getOrCreatePlayerListMessage() {
-  let store = await readStore();
+  const store = await readStore();
+  let channel = await client.channels.fetch(PLAYER_LIST_CHANNEL);
+
+  // Try fetch message if ID exists
   if (store.playerListMessageId) {
     try {
-      const channel = await client.channels.fetch(PLAYER_LIST_CHANNEL);
-      const message = await channel.messages.fetch(store.playerListMessageId).catch(() => null);
-      if (message) return message;
-      // if fetch fails (deleted), fall through to create a new message
+      const msg = await channel.messages.fetch(store.playerListMessageId);
+      return msg; // FOUND → Good!
     } catch (e) {
-      // continue create
+      console.log("[BOT] Player list message not found. Recreating...");
     }
   }
 
-  // create new message
-  const channel = await client.channels.fetch(PLAYER_LIST_CHANNEL);
+  // Create new message
   const embed = new EmbedBuilder()
-    .setTitle('👥 Current Server Members')
-    .setDescription('_No players online_')
+    .setTitle("👥 Current Server Members")
+    .setDescription("_No players online_")
     .setColor(0x3498db)
-    .setFooter({ text: 'Live player list — will update automatically' })
+    .setFooter({ text: "Live player list — auto-updates on join / leave" })
     .setTimestamp();
 
-  const sent = await channel.send({ embeds: [embed] });
-  store = await readStore();
-  store.playerListMessageId = sent.id;
-  await writeStore(store);
-  return sent;
+  const msg = await channel.send({ embeds: [embed] });
+
+  // Save new message ID
+  await writeStore({ playerListMessageId: msg.id });
+
+  console.log("[BOT] Created new player list message:", msg.id);
+
+  return msg;
 }
+
 
 async function updatePlayerListEmbed(players) {
   // players = [ { id: "1", name: "Hrithic" }, ... ]
@@ -96,7 +100,10 @@ async function updatePlayerListEmbed(players) {
     embed.setFooter({ text: `${players.length} player(s) online` });
   }
 
-  await message.edit({ embeds: [embed] });
+//   await message.edit({ embeds: [embed] });
+await message.edit({ embeds: [embed] }).catch(err => {
+    console.log("[BOT] Failed to edit message:", err.message);
+});
 }
 
 async function sendAnnouncement(kind, extraText) {
@@ -174,6 +181,7 @@ app.post('/api/playerlist', requireSecret, async (req, res) => {
 /* announcement endpoint */
 app.post('/api/announce', requireSecret, async (req, res) => {
   // body: { kind: "up"|"down"|"restart", text: "optional text" }
+  console.log("[BOT] Received announcement request:", req.body);
   try {
     const kind = req.body.kind || 'up';
     const text = req.body.text || '';
